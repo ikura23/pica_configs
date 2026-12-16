@@ -135,7 +135,7 @@
         "name": "包子漫画",
         "fileName": "baozi.js",
         "key": "baozi",
-        "version": "1.1.0"
+        "version": "1.1.1"
     },
     {
         "name": "Lanraragi",
@@ -165,11 +165,11 @@
         "name": "漫画人",
         "fileName": "manhuaren.js",
         "key": "manhuaren",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "花咔漫画",
-        "fileName": "huaka",
+        "fileName": "huaka.js",
         "key": "huaka",
         "version": "1.0.0"
     },
@@ -183,7 +183,7 @@
         "name": "jcomic.net",
         "fileName": "jcomic.js",
         "key": "jcomic",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "热辣漫画",

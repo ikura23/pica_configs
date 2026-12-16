@@ -126,11 +126,11 @@ class JComic extends ComicSource {
   name = "jcomic.net";
   key = "jcomic";
 
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.4.6";
 
   url =
-    "https://raw.githubusercontent.com/ccbkv/pica_configs/refs/heads/master/jcomic.js";
+    "https://raw.githubusercontent.com/ikura23/pica_configs/refs/heads/master/jcomic.js";
 
   currentComic = null;
 
@@ -452,7 +452,16 @@ class JComic extends ComicSource {
 
       const doc = new HtmlDocument(resp.body);
       const imgs = doc.querySelectorAll("img.comic-thumb");
-      const images = Array.from(imgs).map((img) => img.attributes["src"]);
+      const images = Array.from(imgs).map((img) => {
+        // Both eagerly loaded pages and lazy pages can have a backup URL.
+        const attrs = img.attributes;
+        const backup = attrs["data-fallback"] ||
+          (attrs["onerror"] || "").match(/this\.src\s*=\s*['"](https:\/\/images\.jcomic\.net\/[^'"]+)['"]/)?.[1];
+        const src = backup || attrs["data-src"] || attrs["src"];
+        if (!src || !src.trim()) throw new Error("章节中有图片缺少地址，请刷新后重试");
+        return src.trim();
+      });
+      if (!images.length) throw new Error("没有找到章节图片");
 
       return { images };
     },

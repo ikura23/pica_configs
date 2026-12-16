@@ -5,12 +5,12 @@ class Baozi extends ComicSource {
     // 唯一标识符
     key = "baozi"
 
-    version = "1.1.0"
+    version = "1.1.1"
 
     minAppVersion = "4.0.0"
 
     // 更新链接
-    url = "https://raw.githubusercontent.com/ccbkv/pica_configs/master/baozi.js"
+    url = "https://raw.githubusercontent.com/ikura23/pica_configs/refs/heads/master/baozi.js"
 
 /// APP启动时或者添加/更新漫画源时执行此函数
   init() {}
@@ -82,7 +82,7 @@ class Baozi extends ComicSource {
     let title = e.querySelector("h3").text.trim();
     let cover = e.querySelector("a > amp-img").attributes["src"];
     let tags = e.querySelectorAll("div.tabs > span").map((e) => e.text.trim());
-    let description = e.querySelector("small").text.trim();
+    let description = e.querySelector("small")?.text.trim() || "";
     return {
       id: id,
       title: title,
@@ -122,7 +122,7 @@ class Baozi extends ComicSource {
         let parts = document.querySelectorAll("div.index-recommend-items");
         let result = {};
         for (let part of parts) {
-          let title = part.querySelector("div.catalog-title").text.trim();
+          let title = part.querySelector(".catalog-title")?.text.trim() || "推荐";
           let comics = part
             .querySelectorAll("div.comics-card")
             .map((e) => this.parseComic(e));
@@ -345,9 +345,7 @@ class Baozi extends ComicSource {
       let title = document.querySelector("h1.comics-detail__title").text.trim();
       let cover = document.querySelector("div.l-content > div > div > amp-img")
         .attributes["src"];
-      let author = document
-        .querySelector("h2.comics-detail__author")
-        .text.trim();
+      let author = document.querySelector(".comics-detail__author")?.text.trim() || "";
       let tags = document
         .querySelectorAll("div.tag-list > span")
         .map((e) => e.text.trim());
@@ -365,8 +363,8 @@ class Baozi extends ComicSource {
           .replace(")", "");
       }
       let description = document
-        .querySelector("p.comics-detail__desc")
-        .text.trim();
+        .querySelector(".comics-detail__desc")
+        ?.text.trim() || "";
       let chapters = new Map();
       let i = 0;
       for (let c of document.querySelectorAll(
@@ -401,8 +399,8 @@ class Baozi extends ComicSource {
         cover: cover,
         description: description,
         tags: {
-          "作者": [author],
-          "更新": [updateTime],
+          "作者": author ? [author] : [],
+          "更新": updateTime ? [updateTime] : [],
           "标签": tags
         },
         chapters: chapters,
@@ -410,13 +408,13 @@ class Baozi extends ComicSource {
       };
     },
     loadEp: async (comicId, epId) => {
-      let res = await Network.get(`https://${this.lang}.twmanga.com/comic/chapter/${comicId}/0_${epId}.html`);
+      let res = await Network.get(`https://baozimhcn.com/user/page_direct?comic_id=${encodeURIComponent(comicId)}&section_slot=0&chapter_slot=${encodeURIComponent(epId)}`);
       if (res.status !== 200) {
         throw "Invalid status code: " + res.status;
       }
       let document = new HtmlDocument(res.body);
       let images = document.querySelectorAll("ul.comic-contain > div > amp-img").map((e) => e.attributes["src"]);
-      console.log(images);
+      if (!images.length) throw "没有找到章节图片";
       return {
         images: images,
       };
