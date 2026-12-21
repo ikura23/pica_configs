@@ -8,7 +8,7 @@ class MH18 extends ComicSource {
   // unique id of the source
   key = "mh18"
 
-  version = "1.0.0"
+  version = "1.0.1"
 
   minAppVersion = "1.4.0"
 
@@ -212,7 +212,7 @@ class MH18 extends ComicSource {
   /// search related
   search = {
     load: async (keyword, options, page) => {
-      const res = await Network.get(`${this.baseUrl}/s/${keyword}?page=${page}`);
+      const res = await Network.get(`${this.baseUrl}/s/${encodeURIComponent(keyword)}?page=${page}`);
       if (res.status !== 200) {
         throw `Invalid status code: ${res.status}`;
       }
@@ -243,7 +243,7 @@ class MH18 extends ComicSource {
       if (!id.startsWith("http")) {
         id = this.baseUrl + id;
       }
-      const res = await Network.get(id);
+      const res = await Network.get(id, this.headers);
       if (res.status !== 200) {
         throw `Invalid status code: ${res.status}`;
       }

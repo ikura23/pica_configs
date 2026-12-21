@@ -116,7 +116,7 @@ class Goda extends ComicSource {
   // 源唯一标识
   key = "goda"
 
-  version = "1.2.1"
+  version = "1.2.2"
 
   minAppVersion = "1.4.0"
 
@@ -416,8 +416,10 @@ class Goda extends ComicSource {
         }
       }
 
-      const mangaEl = document.querySelector("#mangachapters");
-      const mangaId = mangaEl && mangaEl.attributes ? mangaEl.attributes["data-mid"] : null;
+      // 详情页已改为在 #bookmarkData 上提供 data-mid，保留旧版 #mangachapters 回退
+      const mangaId = document.querySelector("#bookmarkData")?.attributes?.["data-mid"]
+        || document.querySelector("#mangachapters")?.attributes?.["data-mid"]
+        || document.querySelector("[data-mid]")?.attributes?.["data-mid"];
       if (!mangaId) {
         throw "无法获取漫画ID";
       }

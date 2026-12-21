@@ -18,7 +18,7 @@ class PicacgComicSource extends ComicSource {
     // 唯一标识
     key = "picacg"
 
-    version = "2.0.0"
+    version = "2.0.1"
 
     minAppVersion = "4.9.3"
 
@@ -106,6 +106,10 @@ class PicacgComicSource extends ComicSource {
     async request(method, path, data, allowRelogin = true) {
         method = method.toUpperCase()
         if (this.getToken() === '' && !path.startsWith('auth')) {
+            // token 缺失时直接按未登录处理, 不主动使用已保存账号重登:
+            // 主程序 comic_source.dart:272-275 的 isLogin 会排除导入未验证账号
+            // (_accountRestoreUnverified) 与被 AccountRestoreStatusStore 拦截的账号,
+            // 源侧若擅自重登会绕过该保护。
             throw '未登录'
         }
         let url = this.apiUrl + '/' + path
@@ -270,9 +274,18 @@ class PicacgComicSource extends ComicSource {
             }
             this.saveData('token', res.data.token)
             // 获取并保存用户信息 (与内置 login 一致)
-            let profileRes = await this.request('GET', 'users/profile')
+            // 刚登录成功, 此处禁用自动重登, 防止旧账号凭据递归登录并确保失败时清理 token
+            let profileRes
+            try {
+                profileRes = await this.request('GET', 'users/profile', null, false)
+            } catch (e) {
+                this.deleteData('token')
+                this.deleteData('user')
+                throw e
+            }
             if (profileRes.data == null || profileRes.data.user == null) {
                 this.deleteData('token')
+                this.deleteData('user')
                 throw profileRes.message ?? '获取用户信息失败'
             }
             this.saveData('user', this.parseProfile(profileRes.data.user))

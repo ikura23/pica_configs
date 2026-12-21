@@ -2,7 +2,7 @@
 class YKMHSource extends ComicSource {
     name = "优酷漫画"
     key = "ykmh"
-    version = "1.0.1"
+    version = "1.0.2"
     minAppVersion = "1.4.0"
     url = "https://raw.githubusercontent.com/ccbkv/pica_configs/master/ykmh.js"
 
@@ -300,7 +300,7 @@ class YKMHSource extends ComicSource {
     categoryComics = {
         load: async (category, param, options, page) => {
             let sort = "";
-            temp = options[1].split("-")[0]
+            let temp = options[1].split("-")[0]
             if(temp==0){sort=""}else{sort="-"}
             sort = sort + options[0].split("-")[0]
             let url;
@@ -455,9 +455,7 @@ class YKMHSource extends ComicSource {
             }
 
             let res = await Network.get(targetUrl, {
-                headers: {
-                    'User-Agent': 'Mozilla/5.0 (Linux; Android 6.0; Nexus 5 Build/MRA58N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36 Edg/139.0.0.0'
-                }
+                'User-Agent': 'Mozilla/5.0 (Linux; Android 6.0; Nexus 5 Build/MRA58N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36 Edg/139.0.0.0'
             });
             if (res.status !== 200) {
                 throw `请求失败，状态码: ${res.status}，URL: ${targetUrl}`;
@@ -795,9 +793,7 @@ class YKMHSource extends ComicSource {
                 chapterUrl = chapterUrl.replace('https://www.ykmh.net/', 'https://m.ykmh.net/');
             }
             let res = await Network.get(chapterUrl, {
-                headers: {
-                    'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.0 Mobile/15E148 Safari/604.1'
-                }
+                'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.0 Mobile/15E148 Safari/604.1'
             });
             if (res.status !== 200) {
                 throw `请求章节失败，状态码: ${res.status}`;

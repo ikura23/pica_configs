@@ -5,7 +5,7 @@ class SoraRawSource extends ComicSource {
 
     key = "soraraw"
 
-    version = "1.0.0"
+    version = "1.0.1"
 
     minAppVersion = "1.6.0"
 
@@ -429,9 +429,86 @@ class SoraRawSource extends ComicSource {
     }
 
     decryptImagePath(value, uuid) {
+        if (!value || !uuid) return ""
         let fixedKey = Convert.encodeUtf8("202508055d0db38bae2e86cc41649f90")
         let data = this.xorBytes(this.decodeBase64Url(value), fixedKey)
         return Convert.decodeUtf8(this.aes256CtrDecrypt(data, uuid))
+    }
+
+    parseImageToken(token) {
+        if (!token) return ""
+        try {
+            let raw = this.decodeBase64Url(token)
+            if (raw.length < 10 || raw[0] !== 2) return ""
+            let idLength = raw[1]
+            let offset = 2 + idLength
+            if (idLength < 1 || offset + 6 >= raw.length) return ""
+            let chapterIdText = ""
+            for (let i = 0; i < idLength; i++) chapterIdText += String.fromCharCode(raw[2 + i])
+            if (!/^\d+$/.test(chapterIdText)) return ""
+            let time = ((raw[offset] << 24) | (raw[offset + 1] << 16) | (raw[offset + 2] << 8) | raw[offset + 3]) >>> 0
+            let nameLength = raw[offset + 4]
+            let nameStart = offset + 5
+            if (nameLength < 1 || nameStart + nameLength >= raw.length) return ""
+            let pageId = ""
+            for (let i = 0; i < nameLength; i++) pageId += String.fromCharCode(raw[nameStart + i])
+            if (!/^\d+$/.test(pageId)) return ""
+            let extensions = { w: "webp", j: "jpg", e: "jpeg", p: "png", a: "avif" }
+            let ext = extensions[String.fromCharCode(raw[nameStart + nameLength])]
+            if (!ext) return ""
+            let chapterId = Number(chapterIdText)
+            let bucket = String(Math.floor(time / 100)).padStart(3, "0")
+            let host = chapterId < 0x2625a00 ? "rawcontent.top" : "rawusercontent.top"
+            return `https://lh${chapterId % 4 + 1}.${host}/c${chapterId}/${bucket}_${pageId}.${ext}`
+        } catch (e) {
+            return ""
+        }
+    }
+
+    isOldChapter(chapter, now = Date.now()) {
+        let published = chapter?.published_at ? new Date(chapter.published_at).getTime() : NaN
+        if (isNaN(published)) return false
+        return now - published >= 720 * 60 * 60 * 1000
+    }
+
+    selectServer(chapter, config, now = Date.now()) {
+        let dynamic = Boolean(config?.dynamicServer) && this.isOldChapter(chapter, now)
+        if (!dynamic) return "serverB"
+        if (chapter?.processT === "published" && config?.serverT) return "serverT"
+        if (chapter?.process === "published") return "serverD"
+        return "serverB"
+    }
+
+    buildImageUrl(item, chapter, server) {
+        if (!item || !chapter || !chapter.uuid) return ""
+        let cipher = ""
+        let host = ""
+        if (server === "serverT") {
+            cipher = item.t
+            host = chapter._t
+        } else if (server === "serverP") {
+            cipher = item.p
+            host = chapter._p
+        } else if (server === "serverD") {
+            cipher = item.d
+            host = chapter._d
+        } else {
+            cipher = item.b
+            host = chapter._b
+        }
+        if (!cipher) return ""
+        let decoded = this.decryptImagePath(cipher, chapter.uuid)
+        if (!decoded) return ""
+        if (/^https?:\/\//i.test(decoded)) return decoded
+        if (!server || server === "serverB") {
+            let parsed = this.parseImageToken(decoded)
+            if (parsed) return parsed
+        }
+        if (!host) return ""
+        let base = String(host).replace(/\/+$/, "")
+        let path = String(decoded).replace(/^\/+/, "")
+        if (!path) return ""
+        return `${base}/${path}`
     }
 
     buildUnscrambleScript(chapterId) {
@@ -660,12 +737,18 @@ function modifyImage(image) {
             let list = JSON.parse(Convert.decodeUtf8(decrypted).replace(/^\uFEFF/, "").replace(/\0/g, "").trim())
             list.sort((a, b) => a.order - b.order)
 
+            let server = this.selectServer(chapter, config)
+            let candidates = [server, "serverB", "serverT", "serverD", "serverP"]
+                .filter((value, index, list) => list.indexOf(value) === index)
             let images = []
-            let server = chapter._b || `https://lh${Number(chapter.id) % 4 + 1}.rawcontent.top`
             for (let item of list) {
-                if (!item.b) continue
-                let path = this.decryptImagePath(item.b, chapter.uuid)
-                let url = `${server}/${path}`
+                if (!item) continue
+                let url = ""
+                for (let candidate of candidates) {
+                    url = this.buildImageUrl(item, chapter, candidate)
+                    if (url) break
+                }
+                if (!url) continue
                 if (chapter.mode === "canva2") url += `#soraraw-canva2-${chapter.id}`
                 images.push(url)
             }

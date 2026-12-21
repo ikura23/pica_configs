@@ -7,7 +7,7 @@ class Ehentai extends ComicSource {
     // unique id of the source
     key = "ehentai"
 
-    version = "2.0.0"
+    version = "2.0.1"
 
     minAppVersion = "4.9.3"
 
@@ -222,7 +222,7 @@ class Ehentai extends ComicSource {
         cookies.forEach((c) => {
             c.domain = '.exhentai.org'
         })
-        cookies.filter((item) => item.name !== 'igneous')
+        cookies = cookies.filter((item) => item.name !== 'igneous')
         Network.deleteCookies('https://exhentai.org')
         Network.setCookies('https://exhentai.org', cookies)
         throw `You may not have permission to access this page. Please check your network or try to login again.`

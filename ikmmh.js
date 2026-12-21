@@ -36,7 +36,7 @@ class Ikm extends ComicSource {
   // 基础配置
   name = "爱看漫";
   key = "ikmmh";
-  version = "1.1.2";
+  version = "1.1.3";
   minAppVersion = "1.0.0";
   url = "https://raw.githubusercontent.com/ccbkv/pica_configs/refs/heads/master/ikmmh.js";
   // 常量定义
@@ -383,7 +383,7 @@ class Ikm extends ComicSource {
             `articleid=${id}&articlename=${encodeURIComponent(name)}`
           );
           let data = JSON.parse(res.body);
-          if (data.code !== "0") throw new Error(data.msg || "收藏失败");
+          if (String(data.code) !== "0") throw new Error(data.msg || "收藏失败");
           return "ok";
         } else {
           // 删除收藏
@@ -403,7 +403,7 @@ class Ikm extends ComicSource {
           }
 
           let data = JSON.parse(res.body);
-          if (data.code !== "0") throw new Error(data.msg || "取消收藏失败");
+          if (String(data.code) !== "0") throw new Error(data.msg || "取消收藏失败");
           return "ok";
         }
       } catch (err) {

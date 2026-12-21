@@ -4,7 +4,7 @@ class CopyManga extends ComicSource {
 
     key = "copy_manga"
 
-    version = "3.5.1"
+    version = "3.5.2"
 
     minAppVersion = "1.6.0"
 
@@ -21,6 +21,9 @@ class CopyManga extends ComicSource {
             ['mapi.elfgjfghkk.club', 'mapi.fgjfghkkcenter.club', 'mapi.fgjfghkk.club'],
         ]
     }
+    // 默认线路模式下，匿名公开读取的有限备用线路；首选已验证可用的内置节点。
+    static defaultContentFallbackHost = 'mapi.fgjfghkk.club'
+    static maxContentRouteAttempts = 3
     static defaultLoginHost = 'copy4000.com'
     static defaultCopyAppVersion = '3.0.9'
     static defaultCopyVersionCode = '83'
@@ -236,6 +239,153 @@ class CopyManga extends ComicSource {
         return `https://${host || CopyManga.defaultContentHost}`
     }
 
+    _isBuiltInContentHost(host) {
+        if (!host) return false
+        return CopyManga.defaultContentRoutes.some(route =>
+            Array.isArray(route) && route.includes(host)
+        )
+    }
+
+    _contentFallbackAllowed(headers) {
+        const rawMode = this._loadOptionalSetting('content_selection_mode')
+        const mode = rawMode === null || rawMode === undefined || rawMode === ''
+            ? 'route'
+            : String(rawMode)
+        if (mode !== 'route') return false
+        if (this.loadData('token')) return false
+        if (headers && (headers.Authorization || headers.authorization)) return false
+        const custom = this._loadOptionalSetting('custom_api_hosts')
+        const override = this._loadOptionalSetting('base_url_override')
+        const saved = this._loadOptionalSetting('base_url')
+        const hasCustomApi = override === true || override === 'true' ||
+            (Array.isArray(custom) && custom.includes(saved))
+        if (hasCustomApi) return false
+        return true
+    }
+
+    _classifyContentResponse(res) {
+        if (!res) return 'retry'
+        const status = Number(res.status)
+        if (status === 401 || status === 403 || status === 429) return 'stop'
+        if (!Number.isFinite(status) || status <= 0) return 'retry'
+        if (status !== 200) {
+            return status >= 500 ? 'retry' : 'stop'
+        }
+        if (typeof res.body !== 'string' || !res.body.trim()) return 'retry'
+        let data
+        try {
+            data = JSON.parse(res.body)
+        } catch (e) {
+            return 'retry'
+        }
+        if (data === null || typeof data !== 'object') return 'retry'
+        const code = data.code === undefined || data.code === null ? null : Number(data.code)
+        if (code === 401 || code === 403 || code === 429) return 'stop'
+        return 'success'
+    }
+
+    _isRestrictedContentError(err) {
+        let status = null
+        if (err && typeof err === 'object') {
+            status = err.status || err.statusCode || (err.response && err.response.status)
+        }
+        if (status === undefined || status === null) {
+            const text = typeof err === 'string' ? err : (err && err.message ? err.message : '')
+            const match = String(text).match(/\b(401|403|429)\b/)
+            if (match) status = Number(match[1])
+        }
+        const value = Number(status)
+        return value === 401 || value === 403 || value === 429
+    }
+
+    _contentAttemptHosts(primaryHost, baseUrl) {
+        const builtIn = []
+        for (const route of CopyManga.defaultContentRoutes) {
+            if (!Array.isArray(route)) continue
+            for (const host of route) {
+                if (host && !builtIn.includes(host)) builtIn.push(host)
+            }
+        }
+        const hosts = []
+        const add = (host) => {
+            if (!host || hosts.includes(host) || !builtIn.includes(host)) return
+            hosts.push(host)
+        }
+        const cached = this._contentFallbackBaseUrl === baseUrl ? this._contentFallbackHost : null
+        if (cached) add(cached)
+        if (!cached) add(primaryHost)
+        add(CopyManga.defaultContentFallbackHost)
+        for (const host of builtIn) {
+            if (cached && host === primaryHost) continue
+            add(host)
+        }
+        if (cached) add(primaryHost)
+        return hosts.slice(0, CopyManga.maxContentRouteAttempts)
+    }
+
+    async _contentGet(url, headers) {
+        const baseUrl = this.contentUrl
+        if (!url.startsWith(baseUrl + '/')) {
+            return this.networkGet(url, headers)
+        }
+        if (!this._contentFallbackAllowed(headers)) {
+            this._contentFallbackHost = null
+            this._contentFallbackBaseUrl = null
+            return this.networkGet(url, headers)
+        }
+        const primaryHost = baseUrl.replace(/^https?:\/\//, '').split('/')[0]
+        if (!this._isBuiltInContentHost(primaryHost)) {
+            this._contentFallbackHost = null
+            this._contentFallbackBaseUrl = null
+            return this.networkGet(url, headers)
+        }
+        if (this._contentFallbackBaseUrl && this._contentFallbackBaseUrl !== baseUrl) {
+            this._contentFallbackHost = null
+            this._contentFallbackBaseUrl = null
+        }
+        const hosts = this._contentAttemptHosts(primaryHost, baseUrl)
+        if (hosts.length <= 1) {
+            return this.networkGet(url, headers)
+        }
+        const path = url.slice(baseUrl.length)
+        let firstResponse = null
+        let lastResponse = null
+        let lastError = null
+        for (let i = 0; i < hosts.length; i++) {
+            const host = hosts[i]
+            const attemptUrl = `https://${host}${path}`
+            let res = null
+            try {
+                res = await this.networkGet(attemptUrl, headers)
+            } catch (e) {
+                if (this._isRestrictedContentError(e)) throw e
+                lastError = e
+                continue
+            }
+            const state = this._classifyContentResponse(res)
+            if (state === 'success') {
+                if (host === primaryHost) {
+                    this._contentFallbackHost = null
+                    this._contentFallbackBaseUrl = null
+                } else if (host !== this._contentFallbackHost || this._contentFallbackBaseUrl !== baseUrl) {
+                    this._contentFallbackHost = host
+                    this._contentFallbackBaseUrl = baseUrl
+                }
+                return res
+            }
+            if (!firstResponse) firstResponse = res
+            lastResponse = res
+            if (state === 'stop') return res
+        }
+        if (this._contentFallbackHost && hosts.includes(this._contentFallbackHost)) {
+            this._contentFallbackHost = null
+            this._contentFallbackBaseUrl = null
+        }
+        if (firstResponse) return firstResponse
+        if (lastResponse) return lastResponse
+        throw lastError
+    }
+
     get loginUrl() {
         return `https://${this.loadSetting('login_url')}`
     }
@@ -317,7 +467,7 @@ class CopyManga extends ComicSource {
     async _resolveAuthorPathWord(authorName) {
         if (!authorName) return null
         if (this.author_path_word_dict[authorName]) return this.author_path_word_dict[authorName]
-        let res = await this.networkGet(
+        let res = await this._contentGet(
             `${this.contentUrl}/api/v3/search/comic?platform=3&q=${encodeURIComponent(authorName)}&q_type=author&limit=5&offset=0&free_type=1&_update=true`,
             this.contentHeaders
         )
@@ -335,7 +485,7 @@ class CopyManga extends ComicSource {
 
     async _loadAuthorComics(slug, page) {
         let limit = 30
-        let res = await this.networkGet(
+        let res = await this._contentGet(
             `${this.contentUrl}/api/v3/comics?free_type=1&limit=${limit}&offset=${(page - 1) * limit}&ordering=-popular&author=${encodeURIComponent(slug)}`,
             this.contentHeaders
         )
@@ -367,7 +517,7 @@ class CopyManga extends ComicSource {
             }
             // "0"（日漫）等价不传 top（kira 实测 japan 与不传等价返回全量）
         }
-        let res = await this.networkGet(`${this.contentUrl}/api/v3/comics?${params}`, this.contentHeaders)
+        let res = await this._contentGet(`${this.contentUrl}/api/v3/comics?${params}`, this.contentHeaders)
         if (res.status !== 200) {
             throw `Invalid status code: ${res.status}`;
         }
@@ -379,7 +529,7 @@ class CopyManga extends ComicSource {
 
     async _loadRankComics(audience, date, page) {
         let limit = 30
-        let res = await this.networkGet(
+        let res = await this._contentGet(
             `${this.contentUrl}/api/v3/ranks?type=1&date_type=${date}&limit=${limit}&offset=${(page - 1) * limit}&audience_type=${audience}&platform=3`,
             this.contentHeaders
         )
@@ -403,7 +553,7 @@ class CopyManga extends ComicSource {
         let limit = 30
         let q_type = (options && options[0] && options[0] !== "-") ? options[0] : ""
         let extra = q_type ? `&q_type=${q_type}` : ""
-        let res = await this.networkGet(
+        let res = await this._contentGet(
             `${this.contentUrl}/api/v3/search/comic?platform=3&q=${encodeURIComponent(keyword)}&limit=${limit}&offset=${(page - 1) * limit}&free_type=1&_update=true${extra}`,
             this.contentHeaders
         )
@@ -509,11 +659,11 @@ class CopyManga extends ComicSource {
             type: "singlePageWithMultiPart",
             load: async () => {
                 let [homeRes, latestRes] = await Promise.all([
-                    this.networkGet(
+                    this._contentGet(
                         `${this.contentUrl}/api/v3/h5/discoverIndex/freeComic?platform=3&_update=true`,
                         this.contentHeaders
                     ),
-                    this.networkGet(
+                    this._contentGet(
                         `${this.contentUrl}/api/v3/comics?free_type=1&limit=6&offset=0&ordering=-datetime_updated`,
                         this.contentHeaders
                     )
@@ -875,7 +1025,7 @@ class CopyManga extends ComicSource {
 
     comic = {
         loadInfo: async (id) => {
-            let res = await this.networkGet(`${this.contentUrl}/api/v3/comic2/${id}?platform=3`, this.contentHeaders);
+            let res = await this._contentGet(`${this.contentUrl}/api/v3/comic2/${id}?platform=3`, this.contentHeaders);
             if (res.status !== 200) {
                 throw `Invalid status code: ${res.status}`;
             }
@@ -920,7 +1070,7 @@ class CopyManga extends ComicSource {
                 let offset = 0;
                 let total = -1;
                 while (true) {
-                    let chapterRes = await this.networkGet(
+                    let chapterRes = await this._contentGet(
                         `${this.contentUrl}/api/v3/comic/${id}/group/${encodeURIComponent(group.path_word)}/chapters?limit=500&offset=${offset}`,
                         this.contentHeaders
                     );
@@ -972,7 +1122,7 @@ class CopyManga extends ComicSource {
             if (this._webFallback) {
                 return this._loadEpFromWeb(comicId, epId);
             }
-            let res = await this.networkGet(
+            let res = await this._contentGet(
                 `${this.contentUrl}/api/v3/comic/${comicId}/chapter/${epId}?platform=3`,
                 this.contentHeaders
             );

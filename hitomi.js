@@ -4,7 +4,7 @@
 class HitomiComicSource extends ComicSource {
     name = "hitomi"
     key = "hitomi"
-    version = "1.0.0"
+    version = "1.0.1"
     minAppVersion = "4.9.0"
     url="https://raw.githubusercontent.com/ccbkv/pica_configs/refs/heads/master/hitomi.js"
 
@@ -303,9 +303,11 @@ class HitomiComicSource extends ComicSource {
 
     search = {
         load: async (keyword, options, page) => {
+            const rawKeyword = (keyword || '').trim()
             const language = options?.[0] || 'all'
-            const query = (keyword || '').trim() +
-                (language === 'all' ? '' : ' language:' + language)
+            const hasExplicitLanguage = /(^|\s)-?language:/i.test(rawKeyword)
+            const query = rawKeyword +
+                (language === 'all' || hasExplicitLanguage ? '' : ' language:' + language)
             const key = this.baseDomain + '\n' + query
             if (page === 1 || this._search?.key !== key) {
                 this._search = { key, result: new HitomiSearch(this, query).search() }
