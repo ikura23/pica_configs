@@ -7,7 +7,7 @@ class Ehentai extends ComicSource {
     // unique id of the source
     key = "ehentai"
 
-    version = "2.0.1"
+    version = "2.0.2"
 
     minAppVersion = "4.9.3"
 
@@ -143,6 +143,7 @@ class Ehentai extends ComicSource {
                         "accept-encoding": "gzip, deflate, br",
                         "accept-language": "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7"
                     });
+                this.checkBan(res.body)
                 if (res.status !== 200) {
                     return false
                 }
@@ -217,6 +218,25 @@ class Ehentai extends ComicSource {
         return 0.5;
     }
 
+    // Older clients hand the source the raw response, including on 403.
+    checkBan(body) {
+        if (typeof body !== 'string') return
+        const text = body.slice(0, 4096).replace(/<[^>]*>|&nbsp;|&#160;/gi, ' ').replace(/\s+/g, ' ')
+        const expires = text.match(/\b(?:ban )?(?:will )?expires? in\s*:?\s*([\d][^.!]{0,89})/i)
+        if (!/\bIP(?: address| range)?(?: \([^)]{1,50}\)| [\da-f:.]+)? (?:has been|is|was) (?:temporarily |currently )?(?:banned|blocked)\b/i.test(text)
+            && !(expires && /\bIP\b/i.test(text) && /\bban\b/i.test(text))) return
+        const time = expires || text.match(/\bbanned for\s+(\d[^.!]{0,89})/i)
+        const units = { d: '天', h: '小时', m: '分钟', s: '秒' }
+        const parts = []
+        if (time) {
+            const clock = time[1].match(/^(\d{1,4}):([0-5]\d):([0-5]\d)/)
+            if (clock) parts.push(clock[1] + ' 小时 ' + clock[2] + ' 分钟 ' + clock[3] + ' 秒')
+            else time[1].replace(/(\d+)\s*(days?|hours?|hrs?|minutes?|mins?|seconds?|secs?)\b/gi,
+                (_, n, unit) => { parts.push(n + ' ' + units[unit[0].toLowerCase()]) })
+        }
+        throw 'EH 已封禁当前 IP，' + (parts.length ? '剩余 ' + parts.join(' ') : '站点未提供剩余时间') + '。'
+    }
+
     async onLoadFailed() {
         let cookies = await Network.getCookies('https://e-hentai.org')
         cookies.forEach((c) => {
@@ -260,17 +280,15 @@ class Ehentai extends ComicSource {
             }
             throw e
         }
+        this.checkBan(res.body)
         if (res.status !== 200) {
             throw `Invalid status code: ${res.status}`
         }
         if(res.body.trim().length === 0) {
             await this.onLoadFailed()
         }
-        if(res.body[0] !== '<') {
-            if(res.body.includes("IP")) {
-                throw "Your IP address has been banned"
-            }
-            throw "Failed to load page"
+        if (!res.body.trimStart().startsWith('<')) {
+            throw "EH 未返回画廊页面，请检查登录状态和网络。"
         }
         let document = new HtmlDocument(res.body);
         let galleries = [];
@@ -712,6 +730,7 @@ class Ehentai extends ComicSource {
             let res = await Network.get(id, {
                 'cookie': 'nw=1'
             });
+            this.checkBan(res.body)
             if (res.status !== 200) {
                 throw `Invalid status code: ${res.status}`
             }
