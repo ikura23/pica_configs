@@ -7,7 +7,7 @@ class JM extends ComicSource {
     // unique id of the source
     key = "jm"
 
-    version = "2.0.0"
+    version = "2.0.1"
 
     minAppVersion = "4.9.3"
 
@@ -866,14 +866,13 @@ class JM extends ComicSource {
          */
         onImageLoad: (url, comicId, epId) => {
             const scrambleId = 220980
-            let pictureName = "";
-            for (let i = url.length - 1; i >= 0; i--) {
-                if (url[i] === '/') {
-                    pictureName = url.substring(i + 1, url.length - 5);
-                    break;
-                }
-            }
-            epId = Number(epId);
+            const path = url.split(/[?#]/)[0]
+            const parts = path.split('/')
+            const name = decodeURIComponent(parts[parts.length - 1])
+            const dot = name.lastIndexOf('.')
+            const pictureName = dot > 0 ? name.substring(0, dot) : name
+            const chapter = parts[parts.length - 2]
+            epId = Number(parts[parts.length - 3] === 'photos' && /^\d+$/.test(chapter) ? chapter : epId)
             let num = 0
             if(epId < scrambleId) {
                 num = 0
@@ -902,7 +901,7 @@ class JM extends ComicSource {
             return {
                 headers: this.getImgHeaders(),
                 // gif 图片不需要修改
-                modifyImage: url.endsWith(".gif") ? null : `
+                modifyImage: path.toLowerCase().endsWith(".gif") ? null : `
                     let modifyImage = (image) => {
                         const num = ${num}
                         let blockSize = Math.floor(image.height / num)
